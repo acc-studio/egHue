@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.eghue.AppContainer
+import app.eghue.ui.adaptive.CenteredContent
 import app.eghue.hue.GroupKind
 import app.eghue.ui.components.ConfirmDialog
 import app.eghue.ui.components.SectionTitle
@@ -96,10 +97,11 @@ fun ZoneEditorScreen(c: AppContainer, zoneId: String?, onDone: () -> Unit) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        Column(
+        androidx.compose.foundation.layout.Box(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            CenteredContent(maxWidth = 680.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = name,
                 onValueChange = { if (it.length <= 32) name = it },
@@ -141,6 +143,8 @@ fun ZoneEditorScreen(c: AppContainer, zoneId: String?, onDone: () -> Unit) {
                 }
             }
             Spacer(Modifier.size(24.dp))
+                }
+            }
         }
     }
     if (confirmDelete && zone != null) {

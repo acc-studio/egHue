@@ -103,6 +103,7 @@ dependencies {
     implementation(libs.glance.appwidget)
     implementation(libs.glance.material3)
     implementation(libs.work.runtime)
+    implementation(libs.androidx.window)
     "playImplementation"(libs.play.app.update)
     "playImplementation"(libs.androidx.fragment)
 

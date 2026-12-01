@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,7 +72,7 @@ class DimActivity : ComponentActivity() {
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)
+                        modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().navigationBarsPadding().padding(12.dp)
                             // Swallow taps on the sheet itself.
                             .clickable(remember { MutableInteractionSource() }, indication = null) { },
                     ) {

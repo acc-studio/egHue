@@ -16,8 +16,10 @@
 
         <activity
             android:name=".ui.MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -27,8 +29,10 @@
 
         <activity
             android:name=".widget.WidgetConfigActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
             android:exported="true"
             android:excludeFromRecents="true"
+            android:resizeableActivity="true"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -53,8 +57,10 @@
         <!-- The widget's dimmer: a small sheet over the home screen. -->
         <activity
             android:name=".widget.DimActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:resizeableActivity="true"
             android:taskAffinity="app.eghue.dim"
             android:theme="@style/Theme.EgHue.Overlay" />
 

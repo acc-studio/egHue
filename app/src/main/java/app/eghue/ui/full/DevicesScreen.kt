@@ -1,5 +1,6 @@
 package app.eghue.ui.full
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,13 +47,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.eghue.AppContainer
+import app.eghue.hue.HomeUi
+import app.eghue.hue.HueRepository
 import app.eghue.hue.LightUi
 import app.eghue.hue.SensorUi
+import app.eghue.ui.adaptive.LocalAdaptiveInfo
+import app.eghue.ui.adaptive.TwoPaneLayout
+import app.eghue.ui.adaptive.defaultDetailTarget
+import app.eghue.ui.adaptive.targetExistsIn
 import app.eghue.ui.components.Dot
 import app.eghue.ui.components.groupIcon
 import app.eghue.ui.components.lightIcon
+import app.eghue.ui.detail.DetailPane
 import app.eghue.ui.detail.DetailSheet
 import app.eghue.ui.home.lightStatus
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
@@ -61,72 +70,194 @@ import kotlin.math.roundToInt
 /** Every light, sensor, remote and the bridge itself. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DevicesScreen(c: AppContainer, onOpenSettings: () -> Unit, onOpenRemote: (String) -> Unit, onEditZone: (String?) -> Unit, onEditMotion: (String) -> Unit) {
+fun DevicesScreen(
+    c: AppContainer,
+    onOpenSettings: () -> Unit,
+    onOpenRemote: (String) -> Unit,
+    onEditZone: (String?) -> Unit,
+    onEditMotion: (String) -> Unit,
+    showSettingsAction: Boolean = true,
+) {
     val repo = c.repository
+    val adaptive = LocalAdaptiveInfo.current
     val home by repo.home.collectAsStateWithLifecycle()
     val bridge by c.settings.bridge.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+
     LaunchedEffect(repo) { repo.messages.collect { snackbar.showSnackbar(it, withDismissAction = true) } }
+    LaunchedEffect(adaptive.isTwoPane) { if (adaptive.isTwoPane) sheetOpen = false }
+
+    val activeTarget = selectedTarget?.takeIf { targetExistsIn(home, it) } ?: defaultDetailTarget(home)
+    val selectedBase = activeTarget?.substringBefore('|')
+    val openDetail: (String) -> Unit = { target ->
+        selectedTarget = target
+        if (!adaptive.isTwoPane) sheetOpen = true
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Devices", style = MaterialTheme.typography.headlineSmall) },
-                actions = { IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "Settings") } },
+                actions = {
+                    if (showSettingsAction) {
+                        IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+                    }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item { Header("Rooms & zones") }
-            items(home.rooms, key = { "g" + it.id }) { g ->
-                Row_(groupIcon(g.archetype, g.kind), g.name, "Room · ${g.lightIds.size} lights", onClick = { detail = "g:${g.id}" })
-            }
-            items(home.zones, key = { "z" + it.id }) { z ->
-                Row_(groupIcon(z.archetype, z.kind), z.name, "Zone · ${z.lightIds.size} lights · tap to edit", onClick = { onEditZone(z.id) })
-            }
-            item { Row_(Icons.Outlined.AddCircleOutline, "New zone", "Group any lights, across rooms", onClick = { onEditZone(null) }) }
-
-            if (home.lights.isNotEmpty()) item { Header("Lights · ${home.lights.size}") }
-            items(home.lights, key = { "l" + it.id }) { l -> LightRow(l, onClick = { detail = "l:${l.id}" }) }
-
-            if (home.sensors.isNotEmpty()) item { Header("Sensors") }
-            items(home.sensors, key = { "s" + it.id }) { s ->
-                SensorCard(
-                    s,
-                    onMotionEnabled = { on -> s.motionId?.let { scope.launch { repo.setMotionEnabled(it, on) } } },
-                    onSetUp = if (s.presenceV1 != null) ({ onEditMotion(s.id) }) else null,
-                )
-            }
-
-            if (home.remotes.isNotEmpty()) item { Header("Remotes") }
-            items(home.remotes, key = { "r" + it.id }) { r ->
-                Row_(
-                    icon = Icons.Outlined.SettingsRemote,
-                    title = r.name,
-                    subtitle = listOfNotNull(r.productName, r.battery?.let { "battery $it%" }, "not responding".takeIf { _ -> !r.reachable }).joinToString(" · "),
-                    onClick = { onOpenRemote(r.id) },
-                )
-            }
-
-            item { Header("Bridge") }
-            item {
-                Row_(
-                    icon = Icons.Outlined.Router,
-                    title = home.bridge?.name ?: bridge?.name ?: "Hue Bridge",
-                    subtitle = listOfNotNull(home.bridge?.model, bridge?.host, home.bridge?.software?.let { "software $it" }).joinToString(" · "),
-                    onClick = onOpenSettings,
-                )
-            }
+        if (adaptive.isTwoPane) {
+            TwoPaneLayout(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = pad.calculateTopPadding() + 4.dp,
+                        bottom = pad.calculateBottomPadding() + 12.dp,
+                    ),
+                preferredLeftWeight = 0.48f,
+                left = {
+                    DeviceList(
+                        home = home,
+                        bridgeHost = bridge?.host,
+                        bridgeName = bridge?.name,
+                        repo = repo,
+                        scope = scope,
+                        selectedBase = selectedBase,
+                        contentPadding = PaddingValues(bottom = 12.dp),
+                        onOpenDetail = openDetail,
+                        onOpenRemote = onOpenRemote,
+                        onEditZone = onEditZone,
+                        onEditMotion = onEditMotion,
+                        onOpenSettings = onOpenSettings,
+                    )
+                },
+                right = {
+                    DetailPane(
+                        target = activeTarget,
+                        home = home,
+                        repo = repo,
+                        onNavigate = { t -> if (t != null) selectedTarget = t },
+                        full = true,
+                        emptyTitle = "Select a room or light",
+                        emptySubtitle = "Choose any room or light on the left to inspect and control it.",
+                    )
+                },
+            )
+        } else {
+            DeviceList(
+                home = home,
+                bridgeHost = bridge?.host,
+                bridgeName = bridge?.name,
+                repo = repo,
+                scope = scope,
+                selectedBase = null,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = pad.calculateTopPadding() + 4.dp,
+                    bottom = 24.dp,
+                ),
+                onOpenDetail = openDetail,
+                onOpenRemote = onOpenRemote,
+                onEditZone = onEditZone,
+                onEditMotion = onEditMotion,
+                onOpenSettings = onOpenSettings,
+            )
         }
     }
-    detail?.let { DetailSheet(it, home, repo, onNavigate = { t -> detail = t }, full = true) }
+    if (!adaptive.isTwoPane && sheetOpen) {
+        selectedTarget?.let { target ->
+            DetailSheet(
+                target = target,
+                home = home,
+                repo = repo,
+                onNavigate = { t -> if (t == null) sheetOpen = false else selectedTarget = t },
+                full = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeviceList(
+    home: HomeUi,
+    bridgeHost: String?,
+    bridgeName: String?,
+    repo: HueRepository,
+    scope: CoroutineScope,
+    selectedBase: String?,
+    contentPadding: PaddingValues,
+    onOpenDetail: (String) -> Unit,
+    onOpenRemote: (String) -> Unit,
+    onEditZone: (String?) -> Unit,
+    onEditMotion: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    LazyColumn(
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item { Header("Rooms & zones") }
+        items(home.rooms, key = { "g" + it.id }) { g ->
+            Row_(
+                icon = groupIcon(g.archetype, g.kind),
+                title = g.name,
+                subtitle = "Room · ${g.lightIds.size} lights",
+                selected = selectedBase == "g:${g.id}",
+                onClick = { onOpenDetail("g:${g.id}") },
+            )
+        }
+        items(home.zones, key = { "z" + it.id }) { z ->
+            Row_(
+                icon = groupIcon(z.archetype, z.kind),
+                title = z.name,
+                subtitle = "Zone · ${z.lightIds.size} lights · tap to edit",
+                onClick = { onEditZone(z.id) },
+            )
+        }
+        item { Row_(Icons.Outlined.AddCircleOutline, "New zone", "Group any lights, across rooms", onClick = { onEditZone(null) }) }
+
+        if (home.lights.isNotEmpty()) item { Header("Lights · ${home.lights.size}") }
+        items(home.lights, key = { "l" + it.id }) { l ->
+            LightRow(l, selected = selectedBase == "l:${l.id}", onClick = { onOpenDetail("l:${l.id}") })
+        }
+
+        if (home.sensors.isNotEmpty()) item { Header("Sensors") }
+        items(home.sensors, key = { "s" + it.id }) { s ->
+            SensorCard(
+                s,
+                onMotionEnabled = { on -> s.motionId?.let { scope.launch { repo.setMotionEnabled(it, on) } } },
+                onSetUp = if (s.presenceV1 != null) ({ onEditMotion(s.id) }) else null,
+            )
+        }
+
+        if (home.remotes.isNotEmpty()) item { Header("Remotes") }
+        items(home.remotes, key = { "r" + it.id }) { r ->
+            Row_(
+                icon = Icons.Outlined.SettingsRemote,
+                title = r.name,
+                subtitle = listOfNotNull(r.productName, r.battery?.let { "battery $it%" }, "not responding".takeIf { _ -> !r.reachable }).joinToString(" · "),
+                onClick = { onOpenRemote(r.id) },
+            )
+        }
+
+        item { Header("Bridge") }
+        item {
+            Row_(
+                icon = Icons.Outlined.Router,
+                title = home.bridge?.name ?: bridgeName ?: "Hue Bridge",
+                subtitle = listOfNotNull(home.bridge?.model, bridgeHost, home.bridge?.software?.let { "software $it" }).joinToString(" · "),
+                onClick = onOpenSettings,
+            )
+        }
+    }
 }
 
 @Composable
@@ -140,8 +271,12 @@ private fun Header(text: String) {
 }
 
 @Composable
-private fun LightRow(l: LightUi, onClick: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
+private fun LightRow(l: LightUi, selected: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    ) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -163,8 +298,12 @@ private fun LightRow(l: LightUi, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Row_(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
+private fun Row_(icon: ImageVector, title: String, subtitle: String, selected: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    ) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,

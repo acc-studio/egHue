@@ -67,6 +67,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.eghue.container
 import app.eghue.hue.FoundBridge
 import app.eghue.hue.HueClient
+import app.eghue.ui.adaptive.CenteredContent
+import app.eghue.ui.adaptive.LocalAdaptiveInfo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,22 +169,65 @@ class OnboardingViewModel(app: Application) : AndroidViewModel(app) {
 @Composable
 fun OnboardingScreen(vm: OnboardingViewModel = viewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val adaptive = LocalAdaptiveInfo.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.height(32.dp))
-            Text("egHue", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
-            AnimatedContent(targetState = s.pairing != null, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "step") { pairing ->
-                if (pairing) PairingStep(s, onCancel = vm::cancelPairing)
-                else SearchStep(s, s.manualOpen, onManualToggle = vm::toggleManual, onPick = vm::pair, onSearch = vm::search, onManual = vm::connectManual)
+        if (adaptive.isTwoPane) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(32.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CenteredContent(maxWidth = 880.dp) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    ) {
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text("egHue", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "Fast, local control for your Philips Hue Bridge.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            BridgeIllustration()
+                        }
+                        Box(Modifier.weight(1.1f)) {
+                            AnimatedContent(targetState = s.pairing != null, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "step") { pairing ->
+                                if (pairing) PairingStep(s, showIllustration = false, onCancel = vm::cancelPairing)
+                                else SearchStep(s, s.manualOpen, onManualToggle = vm::toggleManual, onPick = vm::pair, onSearch = vm::search, onManual = vm::connectManual)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(32.dp))
+                Text("egHue", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(8.dp))
+                AnimatedContent(targetState = s.pairing != null, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "step") { pairing ->
+                    if (pairing) PairingStep(s, showIllustration = true, onCancel = vm::cancelPairing)
+                    else SearchStep(s, s.manualOpen, onManualToggle = vm::toggleManual, onPick = vm::pair, onSearch = vm::search, onManual = vm::connectManual)
+                }
             }
         }
     }
@@ -269,7 +314,7 @@ private fun SearchStep(
 }
 
 @Composable
-private fun PairingStep(s: OnboardingViewModel.UiState, onCancel: () -> Unit) {
+private fun PairingStep(s: OnboardingViewModel.UiState, showIllustration: Boolean, onCancel: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         Text("Press the button on your bridge", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
@@ -279,9 +324,13 @@ private fun PairingStep(s: OnboardingViewModel.UiState, onCancel: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(36.dp))
-        BridgeIllustration()
-        Spacer(Modifier.height(36.dp))
+        if (showIllustration) {
+            Spacer(Modifier.height(36.dp))
+            BridgeIllustration()
+            Spacer(Modifier.height(36.dp))
+        } else {
+            Spacer(Modifier.height(28.dp))
+        }
         LinearProgressIndicator(
             progress = { s.secondsLeft / OnboardingViewModel.PAIR_SECONDS.toFloat() },
             modifier = Modifier.fillMaxWidth(0.6f),

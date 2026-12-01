@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +28,7 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +59,8 @@ import app.eghue.hue.AutoKind
 import app.eghue.hue.AutoWhen
 import app.eghue.hue.Automation
 import app.eghue.hue.Automations
+import app.eghue.ui.adaptive.CenteredContent
+import app.eghue.ui.adaptive.LocalAdaptiveInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -102,8 +109,14 @@ fun formatLeft(d: Duration): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AutomationsScreen(c: AppContainer, onOpenSettings: () -> Unit, onEdit: (String?) -> Unit) {
+fun AutomationsScreen(
+    c: AppContainer,
+    onOpenSettings: () -> Unit,
+    onEdit: (String?) -> Unit,
+    showSettingsAction: Boolean = true,
+) {
     val repo = c.repository
+    val adaptive = LocalAdaptiveInfo.current
     val list by repo.automations.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -126,7 +139,9 @@ fun AutomationsScreen(c: AppContainer, onOpenSettings: () -> Unit, onEdit: (Stri
                 title = { Text("Automations", style = MaterialTheme.typography.headlineSmall) },
                 actions = {
                     IconButton(onClick = { natural = true }) { Icon(Icons.Outlined.WbSunny, "Set up natural light") }
-                    IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+                    if (showSettingsAction) {
+                        IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+                    }
                 },
             )
         },
@@ -140,33 +155,45 @@ fun AutomationsScreen(c: AppContainer, onOpenSettings: () -> Unit, onEdit: (Stri
             onRefresh = { scope.launch { refreshing = true; repo.loadAutomations(); refreshing = false } },
             modifier = Modifier.fillMaxSize().padding(top = pad.calculateTopPadding()),
         ) {
-            LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                if (list.isEmpty() && loadedOnce) item {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No automations yet", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.size(6.dp))
-                        Text(
-                            "Wake up to a slow sunrise, fade out at bedtime, or switch a room off after a while. " +
-                                "They run on your bridge, so they work with your phone off.",
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.size(12.dp))
-                        androidx.compose.material3.FilledTonalButton(onClick = { natural = true }) {
-                            Icon(Icons.Outlined.WbSunny, null); Spacer(Modifier.size(8.dp)); Text("Set up natural light")
+            if (adaptive.isTwoPane) {
+                CenteredContent(maxWidth = 1040.dp, modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 300.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        if (list.isEmpty() && loadedOnce) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                EmptyAutomations(onNaturalLight = { natural = true })
+                            }
+                        }
+                        items(list, key = { it.id }) { a ->
+                            AutomationRow(
+                                a, now,
+                                onClick = { if (a.spec != null && a.kind != AutoKind.OTHER) onEdit(a.id) },
+                                onToggle = { on -> scope.launch { repo.setAutomationEnabled(a.id, on) } },
+                            )
                         }
                     }
                 }
-                items(list, key = { it.id }) { a ->
-                    AutomationRow(
-                        a, now,
-                        onClick = { if (a.spec != null && a.kind != AutoKind.OTHER) onEdit(a.id) },
-                        onToggle = { on -> scope.launch { repo.setAutomationEnabled(a.id, on) } },
-                    )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (list.isEmpty() && loadedOnce) item {
+                        EmptyAutomations(onNaturalLight = { natural = true })
+                    }
+                    items(list, key = { it.id }) { a ->
+                        AutomationRow(
+                            a, now,
+                            onClick = { if (a.spec != null && a.kind != AutoKind.OTHER) onEdit(a.id) },
+                            onToggle = { on -> scope.launch { repo.setAutomationEnabled(a.id, on) } },
+                        )
+                    }
                 }
             }
         }
@@ -177,6 +204,24 @@ fun AutomationsScreen(c: AppContainer, onOpenSettings: () -> Unit, onEdit: (Stri
         NaturalLightDialog(targets, onDismiss = { natural = false }) { v1 ->
             natural = false
             scope.launch { repo.createNaturalLight(v1) }
+        }
+    }
+}
+
+@Composable
+private fun EmptyAutomations(onNaturalLight: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("No automations yet", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.size(6.dp))
+        Text(
+            "Wake up to a slow sunrise, fade out at bedtime, or switch a room off after a while. " +
+                "They run on your bridge, so they work with your phone off.",
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.size(12.dp))
+        FilledTonalButton(onClick = onNaturalLight) {
+            Icon(Icons.Outlined.WbSunny, null); Spacer(Modifier.size(8.dp)); Text("Set up natural light")
         }
     }
 }

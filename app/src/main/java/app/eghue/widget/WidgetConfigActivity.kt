@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,7 @@ import androidx.lifecycle.lifecycleScope
 import app.eghue.container
 import app.eghue.hue.HueRepository
 import app.eghue.ui.AppTheme
+import app.eghue.ui.adaptive.CenteredContent
 import app.eghue.ui.MainActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -144,11 +146,11 @@ private fun ComponentActivity.ConfigScreen(
         },
         bottomBar = {
             if (paired) Surface(tonalElevation = 3.dp) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
                     Button(
                         onClick = { onDone(order.filter { it in selected } + listOfNotNull(WidgetPrefs.DIM_BUTTONS.takeIf { dimButtons })) },
                         enabled = selected.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().height(52.dp),
                     ) { Text(if (reconfiguring) "Save" else "Add widget (${selected.size})") }
                 }
             }
@@ -168,11 +170,12 @@ private fun ComponentActivity.ConfigScreen(
                 }) { Text("Open egHue") }
             }
             !loaded && home.isEmpty -> Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> LazyColumn(
-                Modifier.fillMaxSize().padding(pad),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            else -> CenteredContent(maxWidth = 680.dp, modifier = Modifier.fillMaxSize().padding(pad)) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                 item(key = "opt:dim") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -212,6 +215,7 @@ private fun ComponentActivity.ConfigScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

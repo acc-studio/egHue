@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.eghue.AppContainer
 import app.eghue.container
 import app.eghue.data.ViewMode
+import app.eghue.ui.adaptive.ProvideAdaptiveInfo
 import app.eghue.ui.full.FullApp
 import app.eghue.ui.home.HomeScreen
 import app.eghue.ui.onboarding.OnboardingScreen
@@ -56,7 +57,11 @@ fun ComponentActivity.AppTheme(c: AppContainer, content: @Composable () -> Unit)
         onDispose { }
     }
     EgHueTheme(mode, dynamic) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            ProvideAdaptiveInfo(this@AppTheme) {
+                content()
+            }
+        }
     }
 }
 

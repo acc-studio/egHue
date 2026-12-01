@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.eghue.AppContainer
+import app.eghue.ui.adaptive.CenteredContent
 import app.eghue.hue.AutoAction
 import app.eghue.hue.AutoKind
 import app.eghue.hue.AutoSpec
@@ -155,10 +156,11 @@ fun AutomationEditorScreen(c: AppContainer, id: String?, onDone: () -> Unit) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        Column(
+        androidx.compose.foundation.layout.Box(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            CenteredContent(maxWidth = 680.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val kinds = listOf(AutoKind.WAKE, AutoKind.BEDTIME, AutoKind.TIMER, AutoKind.AT_TIME)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 kinds.forEachIndexed { i, k ->
@@ -249,6 +251,8 @@ fun AutomationEditorScreen(c: AppContainer, id: String?, onDone: () -> Unit) {
                 }
             }
             Spacer(Modifier.size(32.dp))
+                }
+            }
         }
     }
 

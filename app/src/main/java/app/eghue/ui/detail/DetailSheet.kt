@@ -1,13 +1,19 @@
 package app.eghue.ui.detail
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,8 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +38,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -47,11 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.eghue.hue.ColorUtil
 import app.eghue.hue.GroupKind
@@ -64,13 +74,15 @@ import app.eghue.hue.SceneCapture
 import app.eghue.hue.SceneUi
 import app.eghue.hue.Xy
 import app.eghue.ui.components.BrightnessBar
-import app.eghue.ui.components.SceneGrid
 import app.eghue.ui.components.ColorWheel
 import app.eghue.ui.components.MultiColorWheel
-import app.eghue.ui.components.WheelDot
 import app.eghue.ui.components.NameDialog
+import app.eghue.ui.components.SceneGrid
+import app.eghue.ui.components.SceneSwatch
 import app.eghue.ui.components.SectionTitle
 import app.eghue.ui.components.TemperatureBar
+import app.eghue.ui.components.WheelDot
+import app.eghue.ui.components.contentColorOn
 import app.eghue.ui.components.groupIcon
 import app.eghue.ui.components.lightIcon
 import app.eghue.ui.home.LightTile
@@ -79,8 +91,8 @@ import app.eghue.ui.home.lightStatus
 import kotlinx.coroutines.launch
 
 /**
- * Bottom sheet with full controls. [target] is "g:<room/zone id>" or "l:<light id>", optionally
- * followed by "|g:<id>" naming the group to go back to.
+ * Bottom sheet with full controls for compact screens. [target] is "g:<room/zone id>" or
+ * "l:<light id>", optionally followed by "|g:<id>" naming the group to go back to.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,7 +108,6 @@ fun DetailSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val current = target.substringBefore('|')
-    val back = target.substringAfter('|', "").ifEmpty { null }
     val id = current.substring(2)
     val group = if (current.startsWith("g:")) home.group(id) else null
     val light = if (current.startsWith("l:")) home.light(id) else null
@@ -122,24 +133,301 @@ fun DetailSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            when {
-                group != null -> GroupDetail(
-                    group, home, repo, full,
-                    onOpenLight = { onNavigate("l:$it|g:${group.id}") },
-                    onEditScene = onEditScene?.let { f -> { id: String -> onNavigate(null); f(id) } },
-                )
-                light != null -> LightDetail(
-                    light, repo, full,
-                    backLabel = back?.let { home.group(it.substring(2))?.name },
-                    onBack = { onNavigate(back) },
-                )
+            DetailBody(
+                target = target,
+                home = home,
+                repo = repo,
+                full = full,
+                onNavigate = onNavigate,
+                onEditScene = onEditScene?.let { f -> { sceneId: String -> onNavigate(null); f(sceneId) } },
+                wheelMaxSize = 300.dp,
+            )
+        }
+    }
+}
+
+/**
+ * Persistent studio detail pane for unfolded foldables & tablets. Mirrors the active room or
+ * light's real colour with a gentle ambient top wash.
+ */
+@Composable
+fun DetailPane(
+    target: String?,
+    home: HomeUi,
+    repo: HueRepository,
+    onNavigate: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+    onEditScene: ((String) -> Unit)? = null,
+    full: Boolean = onEditScene != null,
+    emptyTitle: String = "Select a room or light",
+    emptySubtitle: String = "Tap › or long-press any tile to adjust colour, presets and scenes.",
+) {
+    val current = target?.substringBefore('|')
+    val back = target?.substringAfter('|', "")?.ifEmpty { null }
+    val id = current?.drop(2)
+    val group = if (current?.startsWith("g:") == true && id != null) home.group(id) else null
+    val light = if (current?.startsWith("l:") == true && id != null) home.light(id) else null
+
+    if (back != null && (group != null || light != null)) {
+        BackHandler { onNavigate(back) }
+    }
+
+    val activeColor = when {
+        group != null && group.on -> Color(group.color)
+        light != null && light.on -> Color(light.color)
+        else -> null
+    }
+    val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+    val ambientColor by animateColorAsState(
+        targetValue = if (activeColor != null) lerp(surfaceLow, activeColor, 0.14f) else surfaceLow,
+        animationSpec = tween(320),
+        label = "detailAmbient",
+    )
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        shape = RoundedCornerShape(28.dp),
+        color = surfaceLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to ambientColor,
+                        0.38f to surfaceLow,
+                        1f to surfaceLow,
+                    ),
+                ),
+        ) {
+            AnimatedContent(
+                targetState = target,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                label = "detailPaneContent",
+            ) { activeTarget ->
+                val cur = activeTarget?.substringBefore('|')
+                val curId = cur?.drop(2)
+                val g = if (cur?.startsWith("g:") == true && curId != null) home.group(curId) else null
+                val l = if (cur?.startsWith("l:") == true && curId != null) home.light(curId) else null
+                if (activeTarget == null || (g == null && l == null)) {
+                    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(56.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Outlined.Lightbulb,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
+                            }
+                            Text(emptyTitle, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                            Text(
+                                emptySubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 22.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        DetailBody(
+                            target = activeTarget,
+                            home = home,
+                            repo = repo,
+                            full = full,
+                            onNavigate = onNavigate,
+                            onEditScene = onEditScene,
+                            wheelMaxSize = 256.dp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Glanceable upper-screen studio card for Flex / Tabletop posture (half-opened horizontal hinge):
+ * shows the active room or light, brightness slider, and instant preset/white chips above the fold.
+ */
+@Composable
+fun TabletopHeroPane(
+    target: String?,
+    home: HomeUi,
+    repo: HueRepository,
+    modifier: Modifier = Modifier,
+) {
+    val current = target?.substringBefore('|')
+    val id = current?.drop(2)
+    val group = if (current?.startsWith("g:") == true && id != null) home.group(id) else null
+    val light = if (current?.startsWith("l:") == true && id != null) home.light(id) else null
+
+    val activeColor = when {
+        group != null && group.on -> Color(group.color)
+        light != null && light.on -> Color(light.color)
+        else -> null
+    }
+    val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+    val ambientColor by animateColorAsState(
+        targetValue = if (activeColor != null) lerp(surfaceLow, activeColor, 0.18f) else surfaceLow,
+        animationSpec = tween(320),
+        label = "tabletopAmbient",
+    )
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        shape = RoundedCornerShape(28.dp),
+        color = surfaceLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(0f to ambientColor, 0.7f to surfaceLow, 1f to surfaceLow)),
+        ) {
+            if (group == null && light == null) {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Tap any room or light below to control it here.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (group != null) {
+                        Header(
+                            icon = groupIcon(group.archetype, group.kind),
+                            title = group.name,
+                            subtitle = "${if (group.kind == GroupKind.ROOM) "Room" else "Zone"} · ${groupStatus(group)}",
+                            on = group.on,
+                            enabled = group.groupedLightId != null && group.lightIds.isNotEmpty(),
+                            onToggle = { repo.setGroupOn(group.id, it) },
+                            accentColor = if (group.on) Color(group.color) else null,
+                        )
+                        if (group.dimmable) {
+                            BrightnessBar(
+                                group.brightness,
+                                group.on,
+                                Color(group.color),
+                                enabled = group.groupedLightId != null,
+                                onChange = { repo.setGroupBrightness(group.id, it) },
+                            )
+                        }
+                        val lights = group.lightIds.mapNotNull(home::light)
+                        val allScenes = home.scenesFor(group.id)
+                        if (lights.isNotEmpty()) {
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Preset.entries.forEach { p ->
+                                    val active = allScenes.any { it.preset == p && it.active }
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = { repo.applyPreset(group.id, p) },
+                                        label = { Text(p.title) },
+                                        leadingIcon = { SceneSwatch(p.previewColors(lights), size = 18.dp) },
+                                    )
+                                }
+                            }
+                        }
+                    } else if (light != null) {
+                        Header(
+                            icon = lightIcon(light.on),
+                            title = light.name,
+                            subtitle = lightStatus(light),
+                            on = light.on,
+                            enabled = true,
+                            onToggle = { repo.setLightOn(light.id, it) },
+                            accentColor = if (light.on) Color(light.color) else null,
+                        )
+                        if (light.dimmable) {
+                            BrightnessBar(
+                                light.brightness,
+                                light.on,
+                                Color(light.color),
+                                enabled = true,
+                                onChange = { repo.setLightBrightness(light.id, it) },
+                            )
+                        }
+                        if (light.supportsCt) {
+                            WhitePresets(light.mirekMin, light.mirekMax, onMirek = { repo.setLightMirek(light.id, it) })
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun GroupDetail(g: GroupUi, home: HomeUi, repo: HueRepository, full: Boolean, onOpenLight: (String) -> Unit, onEditScene: ((String) -> Unit)?) {
+private fun DetailBody(
+    target: String,
+    home: HomeUi,
+    repo: HueRepository,
+    full: Boolean,
+    onNavigate: (String?) -> Unit,
+    onEditScene: ((String) -> Unit)?,
+    wheelMaxSize: Dp,
+) {
+    val current = target.substringBefore('|')
+    val back = target.substringAfter('|', "").ifEmpty { null }
+    val id = current.drop(2)
+    val group = if (current.startsWith("g:")) home.group(id) else null
+    val light = if (current.startsWith("l:")) home.light(id) else null
+    when {
+        group != null -> GroupDetail(
+            g = group,
+            home = home,
+            repo = repo,
+            full = full,
+            wheelMaxSize = wheelMaxSize,
+            onOpenLight = { onNavigate("l:$it|g:${group.id}") },
+            onEditScene = onEditScene,
+        )
+        light != null -> LightDetail(
+            l = light,
+            repo = repo,
+            full = full,
+            wheelMaxSize = wheelMaxSize,
+            backLabel = back?.let { home.group(it.substring(2))?.name },
+            onBack = { onNavigate(back) },
+        )
+    }
+}
+
+@Composable
+private fun GroupDetail(
+    g: GroupUi,
+    home: HomeUi,
+    repo: HueRepository,
+    full: Boolean,
+    wheelMaxSize: Dp,
+    onOpenLight: (String) -> Unit,
+    onEditScene: ((String) -> Unit)?,
+) {
     Header(
         icon = groupIcon(g.archetype, g.kind),
         title = g.name,
@@ -147,6 +435,7 @@ private fun GroupDetail(g: GroupUi, home: HomeUi, repo: HueRepository, full: Boo
         on = g.on,
         enabled = g.groupedLightId != null && g.lightIds.isNotEmpty(),
         onToggle = { repo.setGroupOn(g.id, it) },
+        accentColor = if (g.on) Color(g.color) else null,
     )
     if (g.dimmable) {
         BrightnessBar(g.brightness, g.on, Color(g.color), enabled = g.groupedLightId != null, onChange = { repo.setGroupBrightness(g.id, it) })
@@ -159,6 +448,7 @@ private fun GroupDetail(g: GroupUi, home: HomeUi, repo: HueRepository, full: Boo
         mirek = g.mirek,
         mirekMin = g.mirekMin,
         mirekMax = g.mirekMax,
+        wheelMaxSize = wheelMaxSize,
         onXy = { repo.setGroupXy(g.id, it) },
         onMirek = { repo.setGroupMirek(g.id, it) },
         // Full view: a dot per colour light, each draggable on its own.
@@ -231,7 +521,14 @@ private fun GroupDetail(g: GroupUi, home: HomeUi, repo: HueRepository, full: Boo
 }
 
 @Composable
-private fun LightDetail(l: LightUi, repo: HueRepository, full: Boolean, backLabel: String?, onBack: () -> Unit) {
+private fun LightDetail(
+    l: LightUi,
+    repo: HueRepository,
+    full: Boolean,
+    wheelMaxSize: Dp,
+    backLabel: String?,
+    onBack: () -> Unit,
+) {
     if (backLabel != null) {
         Row(
             Modifier
@@ -251,6 +548,7 @@ private fun LightDetail(l: LightUi, repo: HueRepository, full: Boolean, backLabe
         on = l.on,
         enabled = true,
         onToggle = { repo.setLightOn(l.id, it) },
+        accentColor = if (l.on) Color(l.color) else null,
     )
     if (l.dimmable) {
         BrightnessBar(l.brightness, l.on, Color(l.color), enabled = true, onChange = { repo.setLightBrightness(l.id, it) })
@@ -263,6 +561,7 @@ private fun LightDetail(l: LightUi, repo: HueRepository, full: Boolean, backLabe
         mirek = l.mirek,
         mirekMin = l.mirekMin,
         mirekMax = l.mirekMax,
+        wheelMaxSize = wheelMaxSize,
         onXy = { repo.setLightXy(l.id, it) },
         onMirek = { repo.setLightMirek(l.id, it) },
     )
@@ -284,9 +583,32 @@ private fun LightDetail(l: LightUi, repo: HueRepository, full: Boolean, backLabe
 }
 
 @Composable
-private fun Header(icon: ImageVector, title: String, subtitle: String, on: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+private fun Header(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    on: Boolean,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    accentColor: Color? = null,
+) {
+    val badgeBg = if (on && accentColor != null) {
+        lerp(MaterialTheme.colorScheme.surfaceContainerHighest, accentColor, 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val badgeTint = if (on && accentColor != null) contentColorOn(badgeBg) else MaterialTheme.colorScheme.onSurfaceVariant
+
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(badgeBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = badgeTint, modifier = Modifier.size(24.dp))
+        }
         Spacer(Modifier.size(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -306,6 +628,7 @@ private fun ColorSection(
     mirek: Int?,
     mirekMin: Int,
     mirekMax: Int,
+    wheelMaxSize: Dp,
     onXy: (Xy) -> Unit,
     onMirek: (Int) -> Unit,
     perLight: List<LightUi>? = null,
@@ -332,6 +655,7 @@ private fun ColorSection(
                 onPickOne = { id, c -> onLightXy(id, ColorUtil.rgbToXy(c.toArgb())) },
                 onPickAll = { onXy(ColorUtil.rgbToXy(it.toArgb())) },
                 modifier = Modifier.padding(vertical = 4.dp),
+                maxSize = wheelMaxSize,
             )
         }
         Text(
@@ -345,6 +669,7 @@ private fun ColorSection(
                 current = if (!ctActive) color else null,
                 onPick = { onXy(ColorUtil.rgbToXy(it.toArgb())) },
                 modifier = Modifier.padding(vertical = 4.dp),
+                maxSize = wheelMaxSize,
             )
         }
     } else {

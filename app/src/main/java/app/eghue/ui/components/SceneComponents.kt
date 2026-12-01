@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
@@ -43,7 +44,7 @@ fun sceneBrush(colors: List<Int>): Brush {
     return if (c.size == 1) Brush.linearGradient(listOf(c[0], c[0])) else Brush.linearGradient(c)
 }
 
-/** Scene tiles, two per row. [onAdd] adds a trailing "save current look" tile. */
+/** Scene tiles, 2 per row on compact widths and 3 on wider panes. [onAdd] adds a trailing tile. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SceneGrid(
@@ -52,24 +53,29 @@ fun SceneGrid(
     onLongPress: ((SceneUi) -> Unit)? = null,
     addLabel: String? = null,
     onAdd: (() -> Unit)? = null,
+    columns: Int? = null,
 ) {
     val count = scenes.size + if (onAdd != null) 1 else 0
-    FlowRow(
-        maxItemsInEachRow = 2,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        scenes.forEach { s ->
-            SceneChip(
-                s,
-                onClick = { onRecall(s.id) },
-                onLongClick = onLongPress?.let { f -> { f(s) } },
-                modifier = Modifier.weight(1f),
-            )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = columns ?: if (maxWidth >= 420.dp) 3 else 2
+        FlowRow(
+            maxItemsInEachRow = cols,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            scenes.forEach { s ->
+                SceneChip(
+                    s,
+                    onClick = { onRecall(s.id) },
+                    onLongClick = onLongPress?.let { f -> { f(s) } },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (onAdd != null) AddChip(addLabel ?: "Save current look", onAdd, Modifier.weight(1f))
+            val rem = count % cols
+            if (rem != 0) repeat(cols - rem) { Spacer(Modifier.weight(1f)) }
         }
-        if (onAdd != null) AddChip(addLabel ?: "Save current look", onAdd, Modifier.weight(1f))
-        if (count % 2 == 1) Spacer(Modifier.weight(1f))
     }
 }
 

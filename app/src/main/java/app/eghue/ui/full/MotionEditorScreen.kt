@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.eghue.AppContainer
+import app.eghue.ui.adaptive.CenteredContent
 import app.eghue.hue.MotionSetup
 import app.eghue.ui.components.SectionTitle
 import kotlinx.coroutines.launch
@@ -112,10 +113,11 @@ fun MotionEditorScreen(c: AppContainer, sensorId: String, onDone: () -> Unit) {
             }
             return@Scaffold
         }
-        Column(
+        androidx.compose.foundation.layout.Box(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            CenteredContent(maxWidth = 680.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "When there's motion, the lights come on; after a while without motion they go off. " +
                     "This runs on your bridge. If the Hue app also controls this sensor, set it up in one place only.",
@@ -172,6 +174,8 @@ fun MotionEditorScreen(c: AppContainer, sensorId: String, onDone: () -> Unit) {
                 OutlinedButton(onClick = { save(null) }, enabled = !saving) { Text("Stop using this sensor for lights") }
             }
             Spacer(Modifier.size(24.dp))
+                }
+            }
         }
     }
 }

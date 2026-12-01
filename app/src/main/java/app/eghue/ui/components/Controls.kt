@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -92,6 +93,7 @@ fun ControlTile(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     height: Dp = 108.dp,
+    selected: Boolean = false,
 ) {
     val view = LocalView.current
     val scheme = MaterialTheme.colorScheme
@@ -121,6 +123,13 @@ fun ControlTile(
             .height(height)
             .clip(RoundedCornerShape(24.dp))
             .background(base)
+            .then(
+                if (selected) Modifier.border(
+                    2.5.dp,
+                    if (shownOn) content.copy(alpha = 0.75f) else scheme.primary,
+                    RoundedCornerShape(24.dp),
+                ) else Modifier
+            )
             .semantics(mergeDescendants = true) {
                 role = Role.Switch
                 contentDescription = name
@@ -174,6 +183,7 @@ fun ControlTile(
                     Modifier
                         .size(36.dp)
                         .clip(CircleShape)
+                        .background(content.copy(alpha = if (selected) 0.16f else 0.08f))
                         .pointerInput(Unit) { detectTapGestures { open() } },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -332,6 +342,7 @@ fun ColorWheel(
     current: Color?,
     onPick: (Color) -> Unit,
     modifier: Modifier = Modifier,
+    maxSize: Dp = 300.dp,
 ) {
     val pick by rememberUpdatedState(onPick)
     var dragColor by remember { mutableStateOf<Color?>(null) }
@@ -349,7 +360,7 @@ fun ColorWheel(
     }
     Canvas(
         modifier
-            .widthIn(max = 300.dp)
+            .widthIn(max = maxSize)
             .fillMaxWidth()
             .aspectRatio(1f)
             .semantics { contentDescription = "Colour wheel" }
@@ -414,6 +425,7 @@ fun MultiColorWheel(
     onPickOne: (String, Color) -> Unit,
     onPickAll: (Color) -> Unit,
     modifier: Modifier = Modifier,
+    maxSize: Dp = 300.dp,
 ) {
     val pickOne by rememberUpdatedState(onPickOne)
     val pickAll by rememberUpdatedState(onPickAll)
@@ -444,7 +456,7 @@ fun MultiColorWheel(
 
     Canvas(
         modifier
-            .widthIn(max = 300.dp)
+            .widthIn(max = maxSize)
             .fillMaxWidth()
             .aspectRatio(1f)
             .semantics { contentDescription = "Colour wheel with a dot for each light" }

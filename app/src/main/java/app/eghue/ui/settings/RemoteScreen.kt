@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -64,6 +65,8 @@ import app.eghue.hue.HomeUi
 import app.eghue.hue.RemoteSetup
 import app.eghue.hue.RemoteUi
 import app.eghue.hue.buttonLabel
+import app.eghue.ui.adaptive.CenteredContent
+import app.eghue.ui.adaptive.LocalAdaptiveInfo
 import kotlinx.coroutines.launch
 
 fun describeAction(a: ButtonAction, gesture: Gesture, home: HomeUi): String = when (a) {
@@ -129,7 +132,7 @@ fun RemoteScreen(c: AppContainer, remoteId: String, onBack: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (dirty) Surface(tonalElevation = 3.dp) {
-                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+                Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
                     Button(
                         onClick = {
                             val r = remote ?: return@Button
@@ -138,13 +141,13 @@ fun RemoteScreen(c: AppContainer, remoteId: String, onBack: () -> Unit) {
                             scope.launch {
                                 saving = true
                                 runCatching { c.repository.saveRemote(r, o, e) }
-                                    .onSuccess { snackbar.showSnackbar("Saved. The remote works this way now.") ; reload++ }
+                                    .onSuccess { snackbar.showSnackbar("Saved. The remote works this way now."); reload++ }
                                     .onFailure { snackbar.showSnackbar("Couldn't save: ${it.message}") }
                                 saving = false
                             }
                         },
                         enabled = !saving,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().height(52.dp),
                     ) { Text(if (saving) "Saving…" else "Save to bridge") }
                 }
             }
@@ -169,48 +172,52 @@ private fun Message(pad: PaddingValues, text: String) {
 
 @Composable
 private fun RemoteEditor(remote: RemoteUi, home: HomeUi, setup: RemoteSetup, pad: PaddingValues, onChange: (RemoteSetup) -> Unit) {
+    val adaptive = LocalAdaptiveInfo.current
     var picking by remember { mutableStateOf<ButtonKey?>(null) }
     var pickingTarget by remember { mutableStateOf(false) }
     val target = setup.targetGroupId?.let(home::group)
 
     Column(
         Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(remote.productName ?: remote.modelId ?: "Remote", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            remote.battery?.let {
-                Icon(Icons.Outlined.Battery5Bar, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(" $it%", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Text(
-            "Button actions run on your bridge, so the remote works even when your phone is off.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        PickerRow("Controls", target?.name ?: "Choose a room or zone", onClick = { pickingTarget = true })
-        remote.buttons.forEach { b ->
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(24.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(buttonLabel(remote.modelId, b, remote.buttons.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    for (g in Gesture.entries) {
-                        PickerRow(
-                            if (g == Gesture.PRESS) "Press" else "Hold",
-                            describeAction(setup.action(b, g), g, home),
-                            onClick = { picking = ButtonKey(b, g) },
-                        )
+        CenteredContent(maxWidth = 900.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(remote.productName ?: remote.modelId ?: "Remote", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    remote.battery?.let {
+                        Icon(Icons.Outlined.Battery5Bar, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(" $it%", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Text(
+                    "Button actions run on your bridge, so the remote works even when your phone is off.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                PickerRow("Controls", target?.name ?: "Choose a room or zone", onClick = { pickingTarget = true })
+                if (adaptive.isTwoPane && remote.buttons.size > 1) {
+                    remote.buttons.chunked(2).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { b ->
+                                ButtonCard(remote, b, setup, home, onPick = { picking = it }, modifier = Modifier.weight(1f))
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    remote.buttons.forEach { b ->
+                        ButtonCard(remote, b, setup, home, onPick = { picking = it }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Text(
+                    "Hold actions other than brightness happen when you let go. Buttons marked \"keep current\" were set up " +
+                        "elsewhere (e.g. the Hue app) and stay exactly as they are unless you change them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(80.dp))
             }
         }
-        Text(
-            "Hold actions other than brightness happen when you let go. Buttons marked \"keep current\" were set up " +
-                "elsewhere (e.g. the Hue app) and stay exactly as they are unless you change them.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(80.dp))
     }
 
     if (pickingTarget) {
@@ -264,6 +271,29 @@ private fun RemoteEditor(remote: RemoteUi, home: HomeUi, setup: RemoteSetup, pad
                 onDone = { idx -> if (idx.isNotEmpty()) set(ButtonAction.Cycle(idx.map { scenes[it].id })) else sub = null },
             )
             else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun ButtonCard(
+    remote: RemoteUi,
+    button: Int,
+    setup: RemoteSetup,
+    home: HomeUi,
+    onPick: (ButtonKey) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(24.dp), modifier = modifier) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(buttonLabel(remote.modelId, button, remote.buttons.size), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            for (g in Gesture.entries) {
+                PickerRow(
+                    if (g == Gesture.PRESS) "Press" else "Hold",
+                    describeAction(setup.action(button, g), g, home),
+                    onClick = { onPick(ButtonKey(button, g)) },
+                )
+            }
         }
     }
 }
